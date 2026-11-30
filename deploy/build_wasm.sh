@@ -15,7 +15,7 @@ SRC="$BASE/deploy/mdictearly-survey"; OUT="$BASE/deploy/mdictearly-wasm"
 [ -f "$SRC/app.R" ] || { echo "run deploy/build_bundle.sh first" >&2; exit 1; }
 
 rm -rf "$OUT"; mkdir -p "$OUT"
-cp -R "$SRC/R" "$SRC/data" "$OUT/"
+cp -R "$SRC/R" "$SRC/data" "$SRC/inst" "$OUT/"
 
 python3 - "$SRC" "$OUT" <<'PY'
 import io, sys

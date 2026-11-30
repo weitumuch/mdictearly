@@ -12,9 +12,13 @@ set -euo pipefail
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$BASE/deploy/mdictearly-survey"
 
-rm -rf "$OUT"; mkdir -p "$OUT/R" "$OUT/data"
+rm -rf "$OUT"; mkdir -p "$OUT/R" "$OUT/data" "$OUT/inst/extdata"
 cp "$BASE"/R/*.R               "$OUT/R/"
 cp "$BASE"/data/ae_example.rda "$OUT/data/"
+# irae_terms() falls back to inst/extdata when the package is not installed,
+# and this bundle sources R/ rather than installing. Without this the
+# "Immune-related preset" option errors at runtime.
+cp "$BASE"/inst/extdata/*.csv  "$OUT/inst/extdata/"
 
 python3 - "$BASE" "$OUT" <<'PY'
 import io, re, sys

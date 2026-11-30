@@ -1,0 +1,39 @@
+Package: mdictearly
+Title: Adverse Event Visualization Toolkit for Early-Phase Oncology Trials
+Version: 0.1.0
+Authors@R:
+    person("MDICT", "Working Group A", email = "example@mdict.org", role = c("aut", "cre"))
+Description: A toolkit of purpose-built figures for reporting adverse events (AEs)
+    in early-phase oncology trials, developed for the MDICT ("Beyond CTCAE")
+    initiative. Each figure answers one distinct clinical question that the
+    conventional worst-grade CTCAE table cannot: severity by dose, timing of
+    onset, duration, individual longitudinal burden, dose-modification
+    consequences, full-dose sustainability, and per-patient event timelines.
+    Researchers map their own trial data to a small standard schema once, then
+    call one function per figure. A bundled Shiny app provides no-code access.
+License: MIT + file LICENSE
+Encoding: UTF-8
+LazyData: true
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3
+Depends:
+    R (>= 4.1.0)
+Imports:
+    ggplot2 (>= 3.4.0),
+    dplyr (>= 1.1.0),
+    tidyr,
+    scales,
+    rlang,
+    cli,
+    forcats,
+    patchwork,
+    ggrepel
+Suggests:
+    shiny,
+    DT,
+    survival,
+    knitr,
+    rmarkdown
+VignetteBuilder: knitr
+URL: https://github.com/weitumuch/mdictearly
+BugReports: https://github.com/weitumuch/mdictearly/issues

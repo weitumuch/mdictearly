@@ -1,0 +1,355 @@
+---
+title: "A visualization toolbox for adverse-event reporting in early-phase oncology trials"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    toc_depth: 2
+vignette: >
+  %\VignetteIndexEntry{A visualization toolbox for adverse-event reporting in early-phase oncology trials}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE, comment = "#>",
+  fig.width = 9, fig.height = 6, dpi = 96, fig.align = "center"
+)
+library(mdictearly)
+d <- as_ae_data(ae_example$ae, ae_example$pt)
+```
+
+## Purpose
+
+This is **not** a mandatory reporting menu. It is a *question-to-figure map*:
+for each clinical question that arises when interpreting an early-phase safety
+data set, it names a figure that answers it, the data that figure needs, and the
+mistake it helps you avoid.
+
+The conventional worst-grade CTCAE table answers one question well — *how often
+did each toxicity occur* — and several important questions not at all: *when*
+toxicity emerged, *how long* it lasted, *whether* it recurred, and *what it did
+to the dose*. Those omitted questions are exactly the ones that matter for
+modern agents with cumulative or late-emerging toxicity.
+
+Every figure below is produced from data that a CTCAE-graded trial already
+collects. The four **core** fields — patient id, dose level, AE term, and grade
+— are always required; a handful of optional fields (cycle, onset/resolution
+day, dose-modification type) unlock the time-aware figures.
+
+```{r schema, echo = FALSE}
+knitr::kable(as.data.frame(ae_schema()),
+             caption = "The standard schema. Core fields are required; optional fields unlock figures.")
+```
+
+You map your own columns to this schema **once**, with `as_ae_data()`; every
+figure then works without touching raw column names again.
+
+## Choosing a figure
+
+Start from what you want the reader to take away. The first three are
+**term-level** (comparing individual AEs); the rest are **group-level** (a
+pre-chosen set of AEs):
+
+| If you want to show… | Use | Because |
+|---|---|---|
+| the most frequent AEs, ranked | `ae_top_terms()` | the classic "top AEs" bar, by term |
+| per-term frequency, duration, recurrence | `ae_term_summary()` | the numbers for each individual term |
+| which AEs occur together | `ae_cooccurrence()` | term-by-term co-occurrence heatmap |
+| the headline rate & severity | `ae_worst_grade()` | one bar per dose, one count per patient |
+| that a syndrome is under-counted when split | `ae_pooled_split()` | puts split vs. pooled side by side |
+| *when* toxicity happens | `ae_grade_by_cycle()` | cycle axis, fixed denominator |
+| that events are brief vs. lasting | `ae_burden()` | weights grade by duration |
+| the individual story behind the mean | `ae_heatmap()` | one row per patient over cycles |
+| the impact on dosing | `ae_dose_fate()` | classifies each patient's dose action |
+| how durable the assigned dose is | `ae_sustainability()` | KM-style full-dose retention |
+| the per-patient timing of serious events | `ae_swimmer()` | events at their real day vs. the DLT window |
+| the exact numbers to caption any of these | `ae_summary()` | one row per dose level |
+
+A quick rule of thumb: **aggregate first** (`ae_worst_grade`), then add **one
+time-aware figure** (`ae_grade_by_cycle` or `ae_heatmap`) and **one
+dose-consequence figure** (`ae_dose_fate` or `ae_sustainability`). The swimmer is
+the deep-dive you reach for when the delayed-toxicity question is live.
+
+## Pooling AEs: by term, category, or preset
+
+Related toxicities are often coded under several CTCAE terms. Every pooling
+figure (and `ae_summary()`) accepts three interchangeable ways to group them:
+
+```{r pooling, eval = FALSE}
+ae_worst_grade(d, terms = c("Diarrhea", "Colitis"))  # explicit terms
+ae_worst_grade(d, soc = "Gastrointestinal")          # a CTCAE category
+ae_worst_grade(d, preset = "irae")                   # immune-related AE list
+```
+
+`list_groups(d)` shows the categories your data supports; `irae_terms()` returns
+the shipped immune-related reference list (editable at
+`inst/extdata/irae_terms.csv`). Filters combine by intersection, so
+`soc = "Gastrointestinal", preset = "irae"` gives GI irAEs only.
+
+## The numbers behind the figures
+
+Every figure has a numeric companion via `ae_summary()`, resolved with the same
+`terms`/`soc`/`preset` selection — ideal for a table beside the figure or a
+caption:
+
+```{r summary}
+ae_summary(d, soc = "Gastrointestinal")
+```
+
+Reading across dose levels here: the Grade >=3 rate and the dose-modification
+rate both climb steeply with dose — the safety signal a single pooled table
+would flatten.
+
+---
+
+# Part A — Comparing individual AEs
+
+The pooled figures assume you already know which AEs matter. Often you don't:
+the first question is simply *what happened, term by term*. These three answer
+that.
+
+## A1. Most frequent AEs — `ae_top_terms()`
+
+**Question.** What are the commonest individual AEs, and how severe? The everyday
+ranked bar chart, missing from most figure libraries.
+
+**Reads as.** One horizontal bar per term, ordered by the percentage of patients
+affected (each patient once per term, at worst grade). Colour is the worst
+grade, so the red portion is the Grade >=3 share. `by_dose = TRUE` facets by dose
+with a shared term order for comparison.
+
+```{r a1}
+ae_top_terms(d, n = 12)
+```
+
+```{r a1b, fig.width = 12, fig.height = 6}
+ae_top_terms(d, n = 8, by_dose = TRUE)
+```
+
+## A2. Per-term detail — `ae_term_summary()`
+
+**Question.** For each term: how often, how severe, **how long**, and does it
+**recur**? This is the numeric backbone for term-level reporting.
+
+**Reads as.** One row per term (or per term x dose level), ranked by frequency,
+with patients affected, % Grade >=3, episodes per patient (recurrence), median
+duration, and median onset day.
+
+```{r a2}
+ae_term_summary(d, n = 10)
+```
+
+## A3. Co-occurrence — `ae_cooccurrence()`
+
+**Question.** Do toxicities travel together — does a patient with one AE tend to
+have another? Useful for spotting real syndromes rather than assuming them.
+
+**Reads as.** A term-by-term heatmap over the most frequent terms; each cell is
+the Jaccard index (patients with both / patients with either). High cells flag
+AEs that share patients — e.g. transaminase elevations clustering together.
+
+```{r a3, fig.height = 7}
+ae_cooccurrence(d, n = 10)
+```
+
+---
+
+# Part B — Reporting a group of AEs
+
+## 1. How common, and how severe? — `ae_worst_grade()`
+
+**Question.** What fraction of patients experienced each toxicity, at what worst
+grade, and does it worsen with dose?
+
+**Reads as.** One stacked bar per dose level; each patient contributes once, at
+their single worst grade, so recurrence does not inflate the bars. The
+denominator is *all patients enrolled at that dose level* and is printed on the
+figure.
+
+**Data required.** Core only.
+
+**Pitfall it avoids.** Using AE records (not patients) as the denominator, or
+dropping unaffected patients — both overstate incidence.
+
+```{r f1}
+ae_worst_grade(d, terms = c("Diarrhea", "Colitis"))
+```
+
+---
+
+## 2. Does splitting terms hide toxicity? — `ae_pooled_split()`
+
+**Question.** When a syndrome is coded under several CTCAE preferred terms
+(e.g. diarrhoea, colitis, enterocolitis), does reporting them separately
+understate its true burden?
+
+**Reads as.** The individual terms across the top, the same patients pooled into
+one syndrome along the bottom. The pooled bar is almost always taller — that is
+the point.
+
+**Data required.** Core, plus a clinically sensible list of terms to pool.
+
+**Pitfall it avoids.** Fragmenting one syndrome across terms so each looks
+modest.
+
+```{r f2, fig.height = 7}
+ae_pooled_split(d, terms = c("Diarrhea", "Colitis", "Nausea", "Vomiting"),
+                group_label = "GI toxicity")
+```
+
+---
+
+## 3. When does toxicity emerge? — `ae_grade_by_cycle()`
+
+**Question.** Is toxicity an early, on-treatment, or late phenomenon — and does
+the timing shift with dose?
+
+**Reads as.** Worst grade per patient within each cycle, faceted by dose level.
+The denominator stays fixed at enrolled N, so late-cycle bars are not inflated
+by drop-out.
+
+**Data required.** Core + `cycle`.
+
+**Pitfall it avoids.** Denominator drift — shrinking the denominator to
+"patients still on study" makes late toxicity look worse than it is.
+
+```{r f3}
+ae_grade_by_cycle(d, terms = c("Diarrhea", "Colitis"))
+```
+
+---
+
+## 4. Transient or prolonged? — `ae_burden()`
+
+**Question.** Grade alone cannot separate a two-day Grade 3 event from a
+three-week one. How heavy was the toxicity, accounting for duration?
+
+**Reads as.** Two panels — the proportion of patients affected (top) and, among
+those affected, the distribution of a duration-weighted burden score (bottom).
+
+**Data required.** Core + `onset_day` + `resolve_day`.
+
+**Pitfall it avoids.** Reporting incidence *or* the distribution alone; you need
+both, because a high incidence of brief events and a low incidence of prolonged
+ones are very different safety signals.
+
+```{r f4, fig.height = 7}
+ae_burden(d, terms = c("Diarrhea", "Colitis"))
+```
+
+---
+
+## 5. Who was affected, and when? — `ae_heatmap()`
+
+**Question.** Behind the averages, what is the patient-level pattern — universal
+and mild, or rare and severe?
+
+**Reads as.** One row per patient (ordered by burden within dose level), one
+column per cycle, cell colour = worst grade that cycle. Cells after a patient
+leaves treatment are shaded distinctly, so toxicity and exposure are visible
+together.
+
+**Data required.** Core + `cycle` (uses `n_cycles` for off-treatment shading).
+
+**Pitfall it avoids.** Hiding heterogeneity inside a mean. *Privacy:* this is
+individual-level; randomise row order or use synthetic data for public versions.
+
+```{r f5, fig.height = 8}
+ae_heatmap(d, terms = c("Diarrhea", "Colitis"))
+```
+
+---
+
+## 6. What did toxicity do to the dose? — `ae_dose_fate()`
+
+**Question.** How often did toxicity force an interruption, a reduction, or a
+discontinuation — by dose level?
+
+**Reads as.** Each patient classified by their most severe dose action, as a
+stacked proportion per dose level. This is the toxicity-to-dosing link the RP2D
+decision rests on.
+
+**Data required.** Core + `mod_type`.
+
+**Pitfall it avoids.** Conflating dose modification with discontinuation; many
+patients resume after an interruption.
+
+```{r f6}
+ae_dose_fate(d)
+```
+
+---
+
+## 7. How long on full dose? — `ae_sustainability()`
+
+**Question.** For how long do patients actually remain on their assigned dose
+before an AE forces a change?
+
+**Reads as.** A KM-style stepped curve: at each cycle, the percentage of
+enrolled patients with no AE-driven reduction or interruption yet. Using the
+*enrolled* denominator makes the curve monotonically non-increasing, like a
+survival function whose event is the first dose modification.
+
+**Data required.** Core + `mod_type` + timing (`cycle` or `onset_day`).
+
+**Pitfall it avoids.** An at-risk denominator makes the curve trend *upward* as
+modified patients leave the risk set — an artefact, not a recovery.
+
+```{r f7}
+ae_sustainability(d)
+```
+
+---
+
+## 8. The per-patient timeline — `ae_swimmer()`
+
+**Question.** For each patient, when did serious toxicity and dose changes
+happen relative to the DLT window?
+
+**Reads as.** One bar per patient (length = time on treatment), grouped by dose
+level. Grade >=3 events are plotted at their real day of onset — a diamond
+inside the DLT window, a circle after it — and dose reductions/interruptions are
+marked where they occurred. Events inside *and* after the DLT window are shown
+together.
+
+**Data required.** Core + `onset_day` + duration (`trt_duration_day` or
+`n_cycles`); `mod_type` adds the dose-change markers.
+
+**Pitfall it avoids.** The "delayed DLT" blind spot — serious toxicity that
+falls just outside the classical DLT window but still drives dose management.
+
+This is the densest figure in the set. An all-patients overview (labels off) is
+good for pattern; for a legible, *labelled* figure, narrow to one or two dose
+levels and set `related_only = TRUE`.
+
+```{r f8, fig.height = 7}
+# Focused, labelled version — the presentable one
+ae_swimmer(d, dose_levels = c("DL5", "DL6"), label = "grade4",
+           related_only = TRUE, base_size = 14)
+```
+
+```{r f8b, fig.height = 9}
+# Full-cohort overview — pattern without labels
+ae_swimmer(d)
+```
+
+---
+
+## Putting it together
+
+A reasonable **minimum set** for a Phase I safety report:
+
+- an **enhanced table** (grade columns side by side, dose-level breakdown,
+  stated denominator) — the precise reference;
+- `ae_grade_by_cycle()` or `ae_heatmap()` — the time dimension;
+- `ae_dose_fate()` or `ae_sustainability()` — the dose consequence.
+
+The figure and the table are **complements, not alternatives**: the table gives
+precision, the figure gives pattern.
+
+## Reproducibility
+
+```{r session, echo = FALSE}
+sessionInfo()
+```

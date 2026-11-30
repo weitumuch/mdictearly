@@ -1,0 +1,51 @@
+irae_group,ae_term
+Dermatologic,Rash maculopapular
+Dermatologic,Rash
+Dermatologic,Pruritus
+Dermatologic,Dermatitis
+Dermatologic,Erythema multiforme
+Dermatologic,Vitiligo
+Dermatologic,Stevens-Johnson syndrome
+Gastrointestinal,Diarrhea
+Gastrointestinal,Colitis
+Gastrointestinal,Enterocolitis
+Hepatic,ALT increased
+Hepatic,AST increased
+Hepatic,Alanine aminotransferase increased
+Hepatic,Aspartate aminotransferase increased
+Hepatic,Hepatitis
+Hepatic,Blood bilirubin increased
+Hepatic,Autoimmune hepatitis
+Endocrine,Hypothyroidism
+Endocrine,Hyperthyroidism
+Endocrine,Thyroiditis
+Endocrine,Adrenal insufficiency
+Endocrine,Hypophysitis
+Endocrine,Hypopituitarism
+Endocrine,Type 1 diabetes mellitus
+Endocrine,Diabetic ketoacidosis
+Pulmonary,Pneumonitis
+Pulmonary,Interstitial lung disease
+Renal,Nephritis
+Renal,Acute kidney injury
+Renal,Creatinine increased
+Renal,Tubulointerstitial nephritis
+Musculoskeletal,Arthralgia
+Musculoskeletal,Arthritis
+Musculoskeletal,Myalgia
+Musculoskeletal,Myositis
+Neurologic,Peripheral neuropathy
+Neurologic,Guillain-Barre syndrome
+Neurologic,Myasthenia gravis
+Neurologic,Encephalitis
+Neurologic,Aseptic meningitis
+Cardiac,Myocarditis
+Cardiac,Pericarditis
+Cardiac,Pericardial effusion
+Ocular,Uveitis
+Ocular,Episcleritis
+Pancreatic,Pancreatitis
+Pancreatic,Lipase increased
+Pancreatic,Amylase increased
+Hematologic,Autoimmune hemolytic anemia
+Hematologic,Immune thrombocytopenia

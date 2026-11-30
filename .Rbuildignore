@@ -1,0 +1,7 @@
+^data-raw$
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.DS_Store$
+^README\.md$
+^guidelines\.html$
+^data/I236$

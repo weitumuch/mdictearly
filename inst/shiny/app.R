@@ -32,7 +32,12 @@ gira <- function(p,h=5.2,w=10) ggiraph::girafe(ggobj=p, width_svg=w, height_svg=
   options=list(ggiraph::opts_hover(css="fill-opacity:1;stroke:#1f3864;stroke-width:1.3px;"),
                ggiraph::opts_tooltip(css="background:#1f3864;color:#fff;padding:7px 9px;border-radius:5px;font-family:Arial;font-size:12px;"),
                ggiraph::opts_toolbar(saveaspng=TRUE)))
-iplot <- function(id,h="560px") if (HAS_GI) ggiraph::girafeOutput(id,height=h) else plotOutput(id,height=h)
+# The figure slot is resolved at RUNTIME, not at load time: ggiraph draws an
+# interactive SVG through JavaScript, and that layer fails in some browsers
+# (Safari in particular), leaving a blank figure area while the rest of the
+# app renders normally. The viewer can switch to static plots, which use only
+# the R graphics device and work everywhere.
+iplot <- function(id,h="560px") uiOutput(paste0("ui_",id), style=paste0("min-height:",h,";"))
 msg <- function(t) ggplot()+annotate("text",0,0,label=t,size=4.6,colour="grey30")+theme_void()
 
 DOM <- function(letter,title,statement) div(
@@ -87,6 +92,13 @@ ui <- fluidPage(
       checkboxInput("rel","Treatment-related AEs only", FALSE),
       hr(),
       h4("4. Appearance"),
+      checkboxInput("interactive", "Interactive figures (hover for details)", TRUE),
+      conditionalPanel("!input.interactive",
+        tags$div(style="margin:-6px 0 8px 0;color:#1e7a4b;font-size:12px;",
+                 "Static mode: plain images, no hover.")),
+      conditionalPanel("input.interactive",
+        tags$div(style="margin:-6px 0 8px 0;color:#7a4a12;font-size:12px;",
+                 "If figures are blank in your browser, untick this.")),
       selectInput("palette","Grade colours:",
         c("Clinical (default)"="clinical","Colour-blind safe"="colorsafe","Greyscale (print)"="grey")),
       sliderInput("fsize","Text size:",9,16,13,1),
@@ -528,7 +540,13 @@ server <- function(input, output, session) {
                h=list(f_h,n_h,c_h,7.4), i=list(f_i,n_i,c_i,5.8))
   for (key in names(FIGS)) local({
     k <- key; fig <- FIGS[[k]][[1]]; num <- FIGS[[k]][[2]]; cod <- FIGS[[k]][[3]]; ht <- FIGS[[k]][[4]]
-    output[[paste0("p_",k)]] <- if (HAS_GI) ggiraph::renderGirafe(gira(fig(),h=ht)) else renderPlot(fig())
+    use_gi <- function() isTRUE(input$interactive) && HAS_GI
+    output[[paste0("ui_p_",k)]] <- renderUI({
+      if (use_gi()) ggiraph::girafeOutput(paste0("p_",k), height=paste0(ht*96+40,"px"))
+      else plotOutput(paste0("ps_",k), height=paste0(ht*96+40,"px"))
+    })
+    if (HAS_GI) output[[paste0("p_",k)]] <- ggiraph::renderGirafe(gira(fig(),h=ht))
+    output[[paste0("ps_",k)]] <- renderPlot(fig(), res=96)
     output[[paste0("n_",k)]] <- DT::renderDT({ x <- tryCatch(num(), error=function(e) NULL); req(x)
       DT::datatable(x, rownames=FALSE, options=list(pageLength=15, scrollX=TRUE)) })
     output[[paste0("c_",k)]] <- renderText(cod())

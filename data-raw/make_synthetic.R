@@ -129,3 +129,22 @@ print(tapply(ae$grade, ae$dose_level, function(g) mean(g >= 3)))
 # Save into the package
 save(ae_example, file = "data/ae_example.rda", compress = "xz")
 cat("Saved data/ae_example.rda\n")
+
+# ---------------------------------------------------------------------------
+# Adjudicated flags. These are supplied with trial data, never derived -
+# TEAE in particular cannot be recovered from onset dates, because the
+# standard definition also covers a pre-existing condition that worsened on
+# treatment. Reproduced here so the bundled example exercises the columns.
+# ---------------------------------------------------------------------------
+ae$teae <- TRUE   # this generator emits on-treatment events only
+
+set.seed(226)
+ae$dlt <- FALSE
+.target <- c(DL1 = 0, DL2 = 1, DL3 = 2, DL4 = 3, DL5 = 5, DL6 = 7)
+.elig <- which(ae$grade >= 3 & ae$cycle == 1)
+for (.dl in names(.target)) {
+  .cand <- .elig[ae$dose_level[.elig] == .dl]
+  if (.target[[.dl]] > 0 && length(.cand))
+    ae$dlt[sample(.cand, min(.target[[.dl]], length(.cand)))] <- TRUE
+}
+rm(.target, .elig, .dl, .cand)

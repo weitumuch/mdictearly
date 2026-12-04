@@ -48,3 +48,15 @@ short_term <- function(x, n = 22) {
 denom_caption <- function(text = paste0("Denominator = all patients enrolled at each ", grp_labl(), ".")) {
   ggplot2::labs(caption = text)
 }
+
+# Coerce an adjudication flag to logical, tolerating the forms trials use:
+# TRUE/FALSE, "Y"/"N", "YES"/"NO", 1/0, and ADaM's "Y"/"" convention.
+as_flag <- function(x) {
+  if (is.logical(x)) return(x)
+  if (is.numeric(x)) return(x == 1)
+  u <- toupper(trimws(as.character(x)))
+  out <- rep(NA, length(u))
+  out[u %in% c("Y", "YES", "TRUE", "T", "1", "RELATED")]            <- TRUE
+  out[u %in% c("N", "NO", "FALSE", "F", "0", "NOT RELATED", "")]    <- FALSE
+  out
+}

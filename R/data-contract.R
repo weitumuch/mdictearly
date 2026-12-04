@@ -28,17 +28,19 @@
 #' @export
 ae_schema <- function() {
   tibble_or_df(
-    table = c("ae","ae","ae","ae","ae","ae","ae","ae","ae","ae",
+    table = c("ae","ae","ae","ae","ae","ae","ae","ae","ae","ae","ae","ae",
               "pt","pt","pt","pt"),
-    column = c("id","dose_level","ae_term","grade","soc","related","cycle",
-               "onset_day","resolve_day","mod_type",
+    column = c("id","dose_level","ae_term","grade","soc","related","teae",
+               "dlt","cycle","onset_day","resolve_day","mod_type",
                "id","dose_level","n_cycles","trt_duration_day"),
     required = c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE,
-                 FALSE, FALSE,
+                 FALSE, FALSE, FALSE, FALSE,
                  TRUE, TRUE, FALSE, FALSE),
     unlocks = c("all","all","all","all",
                 "pool by category (SOC)",
-                "related_only filter",
+                "AE population: treatment-related",
+                "AE population: treatment-emergent",
+                "DLT counts by dose level",
                 "grade_by_cycle, heatmap, sustainability",
                 "burden, swimmer",
                 "burden",
@@ -52,7 +54,9 @@ ae_schema <- function() {
       "AE term (CTCAE preferred term or grouping)",
       "CTCAE grade, integer 1-5",
       "CTCAE category / system organ class (for pooling by category)",
-      "Treatment-related? logical, or Y/N, or 1/0",
+      "Treatment-related, as the trial adjudicated it (AEREL). Not derived.",
+      "Treatment-emergent, as the trial adjudicated it (TRTEMFL). Not derived.",
+      "Adjudicated as a dose-limiting toxicity. Not derived.",
       "Treatment cycle number the AE occurred in",
       "Days from treatment start to AE onset",
       "Days from treatment start to AE resolution",
@@ -107,6 +111,8 @@ as_ae_data <- function(ae,
                        grade = "grade",
                        soc = "soc",
                        related = "related",
+                       teae = "teae",
+                       dlt = "dlt",
                        cycle = "cycle",
                        onset_day = "onset_day",
                        resolve_day = "resolve_day",
@@ -149,7 +155,13 @@ as_ae_data <- function(ae,
     invisible()
   }
   add_opt("soc",         soc,         soc,         as.character)
-  add_opt("related",     related,     related,     identity)
+  # Adjudicated flags are INPUTS, never derived. TEAE in particular cannot be
+  # recovered from onset dates: the standard definition also covers a
+  # pre-existing condition that worsened after first dose, which needs a
+  # baseline grade. Re-deriving would disagree with the trial's own AE table.
+  add_opt("related",     related,     related,     as_flag)
+  add_opt("teae",        teae,        teae,        as_flag)
+  add_opt("dlt",         dlt,         dlt,         as_flag)
   add_opt("cycle",       cycle,       cycle,       function(x) suppressWarnings(as.integer(x)))
   add_opt("onset_day",   onset_day,   onset_day,   function(x) suppressWarnings(as.numeric(x)))
   add_opt("resolve_day", resolve_day, resolve_day, function(x) suppressWarnings(as.numeric(x)))

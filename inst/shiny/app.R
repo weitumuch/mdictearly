@@ -89,7 +89,7 @@ ui <- fluidPage(
       hr(),
       h4("3. Population"),
       uiOutput("dl_ui"),
-      checkboxInput("rel","Treatment-related AEs only", FALSE),
+      uiOutput("aepop_ui"),
       hr(),
       h4("4. Appearance"),
       checkboxInput("interactive", "Interactive figures (hover for details)", TRUE),
@@ -218,6 +218,31 @@ server <- function(input, output, session) {
     checkboxGroupInput("dls","Dose levels:", choices=d$meta$dose_levels,
                        selected=d$meta$dose_levels, inline=TRUE) })
   dls <- reactive(if (length(input$dls)) input$dls else NULL)
+
+  # AE population. These are adjudicated flags supplied with the data, never
+  # derived here: TEAE in particular cannot be recovered from onset dates,
+  # because the standard definition also covers a pre-existing condition that
+  # worsened on treatment. An option is offered only if its column is mapped.
+  output$aepop_ui <- renderUI({ d <- dataset(); req(d)
+    has_te <- "teae" %in% names(d$ae); has_re <- "related" %in% names(d$ae)
+    ch <- c("All recorded AEs" = "all")
+    if (has_te) ch <- c(ch, "Treatment-emergent (TEAE)" = "teae")
+    if (has_re) ch <- c(ch, "Treatment-related (TRAE)" = "trae")
+    miss <- c(if (!has_te) "teae", if (!has_re) "related")
+    tagList(
+      radioButtons("aepop", "AE population:", ch, selected = "all"),
+      if (length(miss))
+        tags$div(style="margin-top:-6px;color:#7a4a12;font-size:12px;",
+                 sprintf("Not offered: no %s column in your data.",
+                         paste(miss, collapse=" or ")))
+      else NULL)
+  })
+  relonly <- reactive(identical(input$aepop, "trae"))
+  ae_pop <- function(ae) {
+    if (identical(input$aepop, "teae") && "teae" %in% names(ae))
+      ae <- ae[ae$teae %in% TRUE, , drop = FALSE]
+    ae
+  }
   output$status <- renderUI({ d <- dataset(); if (is.null(d)) return(tags$em("waiting for data..."))
     tags$small(sprintf("%d patients, %d AE records, %d dose levels",
                        d$meta$n_pt, d$meta$n_ae, length(d$meta$dose_levels))) })
@@ -238,6 +263,7 @@ server <- function(input, output, session) {
     ae <- d$ae; pt <- d$pt
     if (!is.null(dls())) { ae <- ae[ae$dose_level %in% dls(),,drop=FALSE]; pt <- pt[pt$dose_level %in% dls(),,drop=FALSE] }
     f <- focus(); if (!is.null(f)) ae <- ae[ae$ae_term %in% f,,drop=FALSE]
+    ae <- ae_pop(ae)
     if (!nrow(ae)) return(NULL)
     mdictearly::as_ae_data(ae, pt, dose_levels = dls() %||% d$meta$dose_levels) })
   # domain B ignores the AE-of-interest filter on purpose
@@ -253,7 +279,10 @@ server <- function(input, output, session) {
     if (!is.null(dls())) paste0("# dose levels: ", paste(dls(), collapse=", "), "\n") else "",
     if (!is.null(focus())) paste0("# AEs of interest: ", paste(utils::head(focus(),6), collapse=", "),
                                   if (length(focus())>6) ", ..." else "", "\n") else "",
-    if (isTRUE(input$rel)) "# treatment-related AEs only\n" else "")
+    switch(input$aepop %||% "all",
+           trae = "# treatment-related AEs only (supplied `related` flag)\n",
+           teae = "# treatment-emergent AEs only (supplied `teae` flag)\n",
+           ""))
 
   bar <- function(df, ttl, sub_, ylab, leg=TRUE) ggplot(df, aes(ae_term,n,fill=gl)) +
     geom_col_i(aes(tooltip=tip,data_id=key), width=.72, colour="white", linewidth=.25) +
@@ -264,7 +293,7 @@ server <- function(input, output, session) {
 
   # ---------------- A ----------------
   n_a <- reactive({ d <- sub(); req(d); N <- d$meta$n_pt
-    w <- worst_tbl(d, input$rel); req(nrow(w))
+    w <- worst_tbl(d, relonly()); req(nrow(w))
     top <- w |> count(ae_term,name="patients") |> arrange(desc(patients)) |> head(nz(input$a_n,15))
     w |> filter(ae_term %in% top$ae_term) |> count(ae_term,g,name="patients") |>
       tidyr::pivot_wider(names_from=g, values_from=patients, names_prefix="G", values_fill=0) |>
@@ -272,8 +301,8 @@ server <- function(input, output, session) {
       mutate(pct_of_N=round(100*total/N,1)) |> arrange(desc(total)) })
   f_a <- reactive({ d <- sub(); if (is.null(d)) return(msg("No AEs match the current selection."))
     N <- d$meta$n_pt
-    if (input$a_how=="worst") return(mdictearly::ae_worst_grade(d, related_only=input$rel) + tsz())
-    w <- worst_tbl(d, input$rel); if(!nrow(w)) return(msg("No graded AEs."))
+    if (input$a_how=="worst") return(mdictearly::ae_worst_grade(d, related_only=relonly()) + tsz())
+    w <- worst_tbl(d, relonly()); if(!nrow(w)) return(msg("No graded AEs."))
     top <- w |> count(ae_term,name="np") |> arrange(desc(np)) |> head(nz(input$a_n,15))
     dd <- w |> filter(ae_term %in% top$ae_term) |> count(ae_term,g,name="n") |> left_join(top,by="ae_term") |>
       mutate(ae_term=factor(ae_term,levels=rev(top$ae_term)),
@@ -299,20 +328,20 @@ server <- function(input, output, session) {
       thm()+theme(axis.text.y=element_blank(),axis.ticks.y=element_blank())
     patchwork::wrap_plots(p,p2,nrow=1,widths=c(1.55,1)) })
   c_a <- reactive(paste0(codehdr(), "\n",
-    if (input$a_how=="worst") sprintf("ae_worst_grade(d, related_only = %s)", input$rel)
-    else sprintf("ae_top_terms(d, n = %d, related_only = %s%s)", nz(input$a_n,15), input$rel,
+    if (input$a_how=="worst") sprintf("ae_worst_grade(d, related_only = %s)", relonly())
+    else sprintf("ae_top_terms(d, n = %d, related_only = %s%s)", nz(input$a_n,15), relonly(),
                  if (input$a_how=="rank_dose") ", by_dose = TRUE" else "")))
 
   # ---------------- B ----------------
   n_b <- reactive({ d <- sub_all(); req(d); gf <- nz(input$b_floor,3); N <- d$meta$n_pt
-    w <- worst_tbl(d,input$rel)
+    w <- worst_tbl(d,relonly())
     top <- w |> count(ae_term,name="np") |> arrange(desc(np)) |> head(nz(input$b_n,15))
     w |> filter(g>=gf) |> count(ae_term,name="patients_at_or_above_floor") |>
       mutate(in_top_ranking=ae_term %in% top$ae_term,
              pct_of_N=round(100*patients_at_or_above_floor/N,1)) |>
       arrange(in_top_ranking, desc(patients_at_or_above_floor)) })
   f_b <- reactive({ d <- sub_all(); req(d); N <- d$meta$n_pt; gf <- nz(input$b_floor,3)
-    w <- worst_tbl(d,input$rel); if(!nrow(w)) return(msg("No graded AEs."))
+    w <- worst_tbl(d,relonly()); if(!nrow(w)) return(msg("No graded AEs."))
     top <- w |> count(ae_term,name="np") |> arrange(desc(np)) |> head(nz(input$b_n,15))
     sev <- w |> filter(g>=gf) |> count(ae_term,g,name="n")
     if (!nrow(sev)) return(msg(sprintf("No terms reached Grade %d or higher.",gf)))
@@ -335,9 +364,9 @@ server <- function(input, output, session) {
     "\n# domain B ignores the AE-of-interest filter on purpose:\n",
     "# its job is to surface severe terms you did NOT select.\n",
     sprintf("ae_top_terms(d, n = %d, grade_min = %d, related_only = %s)",
-            nz(input$b_n,15), nz(input$b_floor,3), input$rel)))
+            nz(input$b_n,15), nz(input$b_floor,3), relonly())))
   output$b_note <- renderUI({ d <- sub_all(); req(d); gf <- nz(input$b_floor,3)
-    w <- worst_tbl(d,input$rel)
+    w <- worst_tbl(d,relonly())
     top <- w |> count(ae_term,name="np") |> arrange(desc(np)) |> head(nz(input$b_n,15))
     hid <- setdiff(unique(w$ae_term[w$g>=gf]), top$ae_term)
     if (!length(hid)) return(NULL)
@@ -348,7 +377,7 @@ server <- function(input, output, session) {
   # ---------------- C ----------------
   cdat <- reactive({ d <- sub(); req(d); gf <- nz(input$c_floor,3)
     ae <- d$ae |> filter(!is.na(grade),!is.na(dose_level))
-    if (isTRUE(input$rel) && "related" %in% names(ae)) ae <- ae[ae$related %in% TRUE,]
+    if (isTRUE(relonly()) && "related" %in% names(ae)) ae <- ae[ae$related %in% TRUE,]
     lv <- d$meta$dose_levels
     nby <- d$pt |> count(dose_level,name="Nl") |> mutate(dose_level=factor(dose_level,levels=lv))
     sc <- ae |> group_by(id,dose_level) |> summarise(hit=any(grade>=gf),.groups="drop") |>
@@ -382,7 +411,7 @@ server <- function(input, output, session) {
     if (input$c_how=="grid") return(p2)
     patchwork::wrap_plots(p1,p2,ncol=1,heights=c(1,2.1)) })
   c_c <- reactive(paste0(codehdr(), "\n",
-    sprintf("ae_top_terms(d, n = %d, by_dose = TRUE, related_only = %s)\n", nz(input$c_n,12), input$rel),
+    sprintf("ae_top_terms(d, n = %d, by_dose = TRUE, related_only = %s)\n", nz(input$c_n,12), relonly()),
     sprintf("# per-level summary: %% of patients with >= 1 Grade %d AE\n", nz(input$c_floor,3))))
 
   # ---------------- D ----------------
@@ -394,8 +423,8 @@ server <- function(input, output, session) {
     req(input$d_term)
     socs <- tryCatch(mdictearly::list_groups(d)$soc, error=function(e) NULL)
     p <- if (!is.null(socs) && input$d_term %in% socs)
-      mdictearly::ae_grade_by_cycle(d, soc=input$d_term, max_cycle=nz(input$d_mc,6), related_only=input$rel)
-    else mdictearly::ae_grade_by_cycle(d, terms=input$d_term, max_cycle=nz(input$d_mc,6), related_only=input$rel)
+      mdictearly::ae_grade_by_cycle(d, soc=input$d_term, max_cycle=nz(input$d_mc,6), related_only=relonly())
+    else mdictearly::ae_grade_by_cycle(d, terms=input$d_term, max_cycle=nz(input$d_mc,6), related_only=relonly())
     p + tsz() })
   n_d <- reactive({ d <- sub(); req(d, input$d_term)
     a <- d$ae; hit <- a$ae_term == input$d_term
@@ -405,7 +434,7 @@ server <- function(input, output, session) {
       count(dose_level,cycle,worst,name="patients") |> arrange(dose_level,cycle,worst) })
   c_d <- reactive(paste0(codehdr(),"\n",
     sprintf('ae_grade_by_cycle(d, terms = "%s", max_cycle = %d, related_only = %s)',
-            input$d_term %||% "", nz(input$d_mc,6), input$rel)))
+            input$d_term %||% "", nz(input$d_mc,6), relonly())))
 
   # ---------------- E ----------------
   output$e_sel <- renderUI({ d <- sub(); req(d)
@@ -416,7 +445,7 @@ server <- function(input, output, session) {
     req(input$e_term)
     if (!"cycle" %in% names(d$ae) || all(is.na(d$ae$cycle))) return(msg("This dataset has no cycle column."))
     tr <- d$ae |> filter(ae_term==input$e_term,!is.na(cycle),cycle>=1,cycle<=12,!is.na(grade))
-    if (isTRUE(input$rel) && "related" %in% names(tr)) tr <- tr[tr$related %in% TRUE,]
+    if (isTRUE(relonly()) && "related" %in% names(tr)) tr <- tr[tr$related %in% TRUE,]
     if (!nrow(tr)) return(msg("No events for this toxicity."))
     tr <- tr |> group_by(id,dose_level,cycle) |> summarise(g=max(grade),.groups="drop")
     ids <- tr |> group_by(id,dose_level) |> summarise(fc=min(cycle),wg=max(g),.groups="drop") |>
@@ -437,9 +466,9 @@ server <- function(input, output, session) {
       thm()+theme(axis.text.y=element_blank(),axis.ticks.y=element_blank(),legend.position="top",
                   strip.placement="outside",strip.text.y.left=element_text(angle=0,size=8)) })
   n_e <- reactive({ d <- sub(); req(d)
-    as.data.frame(unclass(mdictearly::ae_term_summary(d, n=25, related_only=input$rel))) })
+    as.data.frame(unclass(mdictearly::ae_term_summary(d, n=25, related_only=relonly()))) })
   c_e <- reactive(paste0(codehdr(),"\n",
-    sprintf("ae_term_summary(d, n = 25, related_only = %s)\n", input$rel),
+    sprintf("ae_term_summary(d, n = 25, related_only = %s)\n", relonly()),
     "# per-patient trajectory for one term is built from d$ae:\n",
     sprintf('subset(d$ae, ae_term == "%s")', input$e_term %||% "")))
 
@@ -453,14 +482,14 @@ server <- function(input, output, session) {
     d })
   f_f <- reactive({ dd <- fdat(); if (is.null(dd)) return(msg("No recorded dose modifications in this selection."))
     mdictearly::ae_swimmer(dd, label=input$f_lab %||% "none", dose_state=TRUE,
-                      related_only=input$rel, dose_levels=dls(),
+                      related_only=relonly(), dose_levels=dls(),
                       base_size=nz(input$fsize,13)) })
   n_f <- reactive({ dd <- fdat(); req(dd)
     dd$ae |> filter(mod_type %in% c("reduction","interruption","discontinuation")) |>
       count(dose_level, mod_type, name="events") |> arrange(dose_level, mod_type) })
   c_f <- reactive(paste0(codehdr(),"\n",
     sprintf('ae_swimmer(d, label = "%s", dose_state = TRUE, related_only = %s)',
-            input$f_lab %||% "none", input$rel)))
+            input$f_lab %||% "none", relonly())))
 
   # ---------------- G ----------------
   output$g_body <- renderUI(div(style="padding:14px 16px;background:#fdf4e6;border-left:4px solid #a8641a;",
@@ -474,13 +503,13 @@ server <- function(input, output, session) {
 
   # ---------------- H ----------------
   f_h <- reactive({ d <- sub(); if (is.null(d)) return(msg("No AEs match the current selection."))
-    mdictearly::ae_heatmap(d, max_cycle=nz(input$h_mc,10), dose_levels=dls(), related_only=input$rel) + tsz() })
+    mdictearly::ae_heatmap(d, max_cycle=nz(input$h_mc,10), dose_levels=dls(), related_only=relonly()) + tsz() })
   n_h <- reactive({ d <- sub(); req(d)
     d$ae |> filter(!is.na(cycle), cycle<=nz(input$h_mc,10)) |>
       group_by(id,dose_level,cycle) |> summarise(worst_grade=max(grade,na.rm=TRUE),.groups="drop") |>
       arrange(dose_level,id,cycle) })
   c_h <- reactive(paste0(codehdr(),"\n",
-    sprintf("ae_heatmap(d, max_cycle = %d, related_only = %s)", nz(input$h_mc,10), input$rel)))
+    sprintf("ae_heatmap(d, max_cycle = %d, related_only = %s)", nz(input$h_mc,10), relonly())))
 
   # ---------------- I ----------------
   idat <- reactive({ d <- sub(); req(d)
@@ -496,13 +525,13 @@ server <- function(input, output, session) {
              state=factor(c("No AE","Grade 1","Grade 2","Grade 3+")[pmin(g,3)+1],levels=names(SCOL))) |>
       group_by(id,dose_level,state) |> summarise(days=sum(days),.groups="drop") |> filter(days>0) })
   n_i <- reactive({ if (input$i_how=="burden") { d <- sub(); req(d)
-      return(as.data.frame(unclass(mdictearly::ae_summary(d, related_only=input$rel)))) }
+      return(as.data.frame(unclass(mdictearly::ae_summary(d, related_only=relonly())))) }
     per <- idat(); req(per); per |> arrange(dose_level,id,state) })
   f_i <- reactive({ d <- sub(); if (is.null(d)) return(msg("No AEs match the current selection."))
     if (input$i_how=="burden") {
       w <- suppressWarnings(as.numeric(c(input$w1,input$w2,input$w3,input$w4)))
       if (length(w)!=4 || anyNA(w)) w <- c(1,1,2,2)
-      return(mdictearly::ae_burden(d, related_only=input$rel, style="dots", top_metric="g3plus", weights=w) ) }
+      return(mdictearly::ae_burden(d, related_only=relonly(), style="dots", top_metric="g3plus", weights=w) ) }
     per <- idat(); if (is.null(per)) return(msg("This dataset has no cycle column."))
     if ((input$i_view %||% "pt")=="pt") {
       tot <- per |> group_by(id) |> summarise(t=sum(days),.groups="drop") |> arrange(t)
@@ -526,7 +555,7 @@ server <- function(input, output, session) {
   c_i <- reactive(if (input$i_how=="burden")
       paste0(codehdr(),"\n",
         sprintf("# Grade 5 is excluded: death has no duration\nae_burden(d, weights = c(%s), style = \"dots\", related_only = %s)",
-                paste(c(nz(input$w1,1),nz(input$w2,1),nz(input$w3,2),nz(input$w4,2)),collapse=", "), input$rel))
+                paste(c(nz(input$w1,1),nz(input$w2,1),nz(input$w3,2),nz(input$w4,2)),collapse=", "), relonly()))
     else paste0(codehdr(),
       "\n# days at each worst grade, by cycle - no severity weighting\n",
       "# (computed from d$ae and d$pt; see the Numbers tab for the values)\n"))
@@ -566,6 +595,15 @@ server <- function(input, output, session) {
     div(style="padding:12px 14px;background:#eef3f8;border-left:4px solid #2e75b6;margin-bottom:12px;",
       tags$b(sprintf("%d patients, %d AE records, %d dose levels.",
                      d$meta$n_pt, d$meta$n_ae, length(d$meta$dose_levels))),
+      if ("dlt" %in% names(d$ae) && any(d$ae$dlt %in% TRUE)) {
+        dd <- d$ae[d$ae$dlt %in% TRUE, , drop = FALSE]
+        by <- table(factor(unique(dd[, c("id","dose_level")])$dose_level,
+                           levels = d$meta$dose_levels))
+        tags$div(style="margin-top:6px;font-size:13px;",
+          tags$b(sprintf("%d events in %d patients adjudicated as DLTs: ",
+                         sum(d$ae$dlt %in% TRUE), length(unique(dd$id)))),
+          paste(sprintf("%s %d", names(by), as.integer(by)), collapse = ", "))
+      } else NULL,
       tags$div(style="margin-top:6px;font-size:13px;",
         tags$span(style="color:#1e7a4b;", sprintf("Available: %d figure functions. ", length(ok))),
         if (length(no)) tags$span(style="color:#b32d2d;",
